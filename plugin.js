@@ -1070,19 +1070,43 @@
    * @returns {AgtkObjectInstance | AgtkProjectCommon | AgtkUnsetObject}
    */
   var resolveSwitchVariableObject = function (switchVariableObjectId, instanceId) {
-    var instance = Agtk.objectInstances.get(instanceId),
-      pId;
+    /** @type {AgtkObjectInstance | null | undefined} */
+    var instance,
+      /** @type {AgtkVariable | null | undefined} */
+      pIdVar,
+      /** @type {number} */
+      pId,
+      /** @type {AgtkObjectInstance | null | undefined} */
+      parentInstance;
 
     switch (switchVariableObjectId) {
       case Agtk.constants.switchVariableObjects.ProjectCommon:
         return switchVariableObjectId;
       case Agtk.constants.switchVariableObjects.SelfObject:
-        return instance;
-      case Agtk.constants.switchVariableObjects.ParentObject:
-        pId = instance.variables.get(Agtk.constants.objects.variables.ParentObjectInstanceIDId).getValue();
+        instance = Agtk.objectInstances.get(instanceId);
 
-        if (pId !== Agtk.constants.actionCommands.UnsetObject) {
-          return Agtk.objectInstances.get(pId);
+        if (instance) {
+          return instance;
+        }
+
+        break;
+      case Agtk.constants.switchVariableObjects.ParentObject:
+        instance = Agtk.objectInstances.get(instanceId);
+
+        if (instance && instance.variables) {
+          pIdVar = instance.variables.get(Agtk.constants.objects.variables.ParentObjectInstanceIDId);
+
+          if (pIdVar) {
+            pId = pIdVar.getValue();
+
+            if (pId !== Agtk.constants.actionCommands.UnsetObject) {
+              parentInstance = Agtk.objectInstances.get(pId);
+
+              if (parentInstance) {
+                return parentInstance;
+              }
+            }
+          }
         }
 
         break;
