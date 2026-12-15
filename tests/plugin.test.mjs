@@ -1291,7 +1291,9 @@ test('scripts/build.mjs builds plugin.js preserving /**! banner and stripping JS
 
     assert.equal(result.status, 0, result.stderr || result.stdout);
     const built = fs.readFileSync(outFile, 'utf8');
-    assert.match(built, /^\/\*\*![\s\S]*@version 0\.2\.0[\s\S]*\*\//);
+    const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+    const escapedVersion = String(pkg.version).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    assert.match(built, new RegExp(`^/\\*\\*![\\s\\S]*@version ${escapedVersion}[\\s\\S]*\\*/`));
     assert.doesNotMatch(built, /\/\/\/ <reference/);
     assert.doesNotMatch(built, /noinspection/);
     assert.doesNotMatch(built, /@param/);
@@ -1449,7 +1451,7 @@ test('stripComments preserves ES5.1 §7.3 LineTerminator boundaries across CR, L
   assert.equal(stripComments('var a = 1;\u2029'), 'var a = 1;\u2029');
 });
 
-test('stripComments rescans template literal braces and regex literals without stripping content', () => {
+test('stripComments preserves template literal contents and regex literals via Babel AST comment spans', () => {
   const input = [
     'var a = `head ${ { k: 1 /* strip */ } } /* keep */ // keep`;',
     'var b = `m1 ${1} /* keep1 */ ${ `nested ${2} /* keep2 */` } // keep3`;',
@@ -1521,7 +1523,7 @@ test('stripComments and buildPlugin handle division after contextual/future-rese
   }
 });
 
-test('stripComments still rescans regex literals after for-of, async await, and generator yield', () => {
+test('stripComments preserves regex literals after for-of, async await, and generator yield via Babel AST comment spans', () => {
   const input = [
     'for (var x of /a\\/\\*keep\\*\\//g) {} /* strip */',
     'async function f() { return await /b\\/\\*keep\\*\\//g; /* strip */ }',
@@ -1801,5 +1803,184 @@ test('tsc --noEmit rejects invalid @kidthales/pgmmv-types usage under checkJs', 
     assert.match(output, /TS2322/);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('buildPlugin falls back to trailingComma: none when .prettierrc is absent and returns canonical realOutput', async () => {
+  const realRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pgmmv-build-canonical-'));
+  const symlinkParent = fs.mkdtempSync(path.join(os.tmpdir(), 'pgmmv-build-symroot-'));
+  const symlinkType = process.platform === 'win32' ? 'junction' : 'dir';
+  const symRoot = path.join(symlinkParent, 'linked-root');
+  try {
+    fs.writeFileSync(
+      path.join(realRoot, 'package.json'),
+      JSON.stringify({ name: '@kidthales/canonical-plugin', version: '0.2.0' }),
+      'utf8'
+    );
+    fs.writeFileSync(
+      path.join(realRoot, 'plugin.js'),
+      [
+        '/**! @license MIT */',
+        'var items = [',
+        "  'alpha',",
+        "  'beta',",
+        "  'gamma',",
+        "  'delta',",
+        "  'epsilon',",
+        "  'zeta',",
+        "  'eta',",
+        "  'theta',",
+        "  'iota',",
+        "  'kappa'",
+        '];',
+        'void items;'
+      ].join('\n'),
+      'utf8'
+    );
+    fs.symlinkSync(realRoot, symRoot, symlinkType);
+
+    const expectedRealDist = path.join(fs.realpathSync(realRoot), 'dist', 'out.js');
+    const outPath = await buildPlugin({
+      rootDir: symRoot,
+      cwd: symRoot,
+      outputArg: path.join('dist', 'out.js')
+    });
+
+    assert.equal(outPath, expectedRealDist);
+    const built = fs.readFileSync(expectedRealDist, 'utf8');
+    assert.match(built, /"kappa"\n\];/);
+    assert.doesNotMatch(built, /"kappa",\n\];/);
+  } finally {
+    fs.rmSync(symlinkParent, { recursive: true, force: true });
+    fs.rmSync(realRoot, { recursive: true, force: true });
+  }
+});
+
+test('stripComments splits merged CommentBlock ranges while preserving leading trivia before banners', () => {
+  const input = [
+    '/**! @license MIT */',
+    '/** @param {number} x */',
+    '/* strip me */   /**! @preserve secondary banner */ /* trailing */',
+    'var x = 1;'
+  ].join('\n');
+
+  const output = stripComments(input);
+  assert.match(output, /\/\*\*! @license MIT \*\//);
+  assert.doesNotMatch(output, /@param \{number\} x/);
+  assert.doesNotMatch(output, /strip me/);
+  assert.match(output, / {3}\/\*\*! @preserve secondary banner \*\//);
+  assert.doesNotMatch(output, /trailing/);
+  assert.match(output, /var x = 1;/);
+});
+
+test('resolveSwitchVariableObject defers objectInstances.get for ProjectCommon and falls back safely on null instances', () => {
+  const { ProjectCommon, SelfObject, ParentObject } = AGTK_CONSTANTS.switchVariableObjects;
+  const { ParentObjectInstanceIDId, XId, YId } = AGTK_CONSTANTS.objects.variables;
+
+  // ProjectCommon must not call Agtk.objectInstances.get(instanceId)
+  {
+    const { Agtk, cc, logs } = createMockRuntime({
+      projectVariables: { 1: 16, 2: 32, 3: 0, 4: 0 },
+      instances: {}
+    });
+    const plugin = loadPlugin({ Agtk, cc, window: {} });
+    plugin.initialize();
+    plugin.execActionCommand(
+      0,
+      [
+        { id: 100, value: ProjectCommon },
+        { id: 0, value: 1 },
+        { id: 1, value: 2 },
+        { id: 101, value: ProjectCommon },
+        { id: 2, value: 3 },
+        { id: 3, value: 4 }
+      ],
+      0,
+      999,
+      0,
+      0
+    );
+    assert.equal(Agtk.variables.get(3).getValue(), 16);
+    assert.equal(Agtk.variables.get(4).getValue(), 32);
+    assert.equal(logs.length, 0);
+  }
+
+  // SelfObject / ParentObject null-safety fallbacks
+  const scenarios = [
+    {
+      name: 'SelfObject null instance',
+      objectId: SelfObject,
+      getInstance: () => null
+    },
+    {
+      name: 'ParentObject null instance',
+      objectId: ParentObject,
+      getInstance: () => undefined
+    },
+    {
+      name: 'ParentObject missing variables store',
+      objectId: ParentObject,
+      getInstance: () => ({})
+    },
+    {
+      name: 'ParentObject missing ParentObjectInstanceIDId accessor',
+      objectId: ParentObject,
+      getInstance: () => ({
+        variables: {
+          get: () => null
+        }
+      })
+    },
+    {
+      name: 'ParentObject UnsetObject parent id',
+      objectId: ParentObject,
+      getInstance: () => ({
+        variables: {
+          get: (id) =>
+            id === ParentObjectInstanceIDId ? { getValue: () => AGTK_CONSTANTS.actionCommands.UnsetObject } : null
+        }
+      })
+    },
+    {
+      name: 'ParentObject null parent instance',
+      objectId: ParentObject,
+      getInstance: (id) =>
+        id === 1
+          ? {
+              variables: {
+                get: (varId) => (varId === ParentObjectInstanceIDId ? { getValue: () => 2 } : null)
+              }
+            }
+          : null
+    }
+  ];
+
+  for (const scenario of scenarios) {
+    const { Agtk, cc, logs } = createMockRuntime({
+      projectVariables: { 3: 0, 4: 0 }
+    });
+    Agtk.objectInstances.get = scenario.getInstance;
+    const plugin = loadPlugin({ Agtk, cc, window: {} });
+    plugin.initialize();
+    assert.equal(
+      plugin.execActionCommand(
+        0,
+        [
+          { id: 100, value: scenario.objectId },
+          { id: 0, value: XId },
+          { id: 1, value: YId },
+          { id: 101, value: ProjectCommon },
+          { id: 2, value: 3 },
+          { id: 3, value: 4 }
+        ],
+        0,
+        1,
+        0,
+        0
+      ),
+      AGTK_CONSTANTS.actionCommands.commandBehavior.CommandBehaviorNext,
+      scenario.name
+    );
+    assert.match(logs[0] ?? '', /unset input variable source/, scenario.name);
   }
 });

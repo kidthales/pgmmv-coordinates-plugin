@@ -5,13 +5,13 @@ All notable changes to `@kidthales/pgmmv-coordinates-plugin` are documented in t
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.0] - 2026-11-21
+## [0.2.0] - 2026-12-14
 
 Modernizes `@kidthales/pgmmv-coordinates-plugin` for PGMMV's SpiderMonkey 33 (ES5.1) runtime with strict `@kidthales/pgmmv-types` JSDoc checking, a canonical `scripts/build.mjs` release bundler, a `node:test` verification suite, CI/publish workflow parity, and self-contained documentation.
 
 ### Added
 
-- **Canonical release bundler (`scripts/build.mjs`, `npm run build`) (`#73`, `#76`, `#77`)**: Added `buildPlugin`, `stripComments`, `assertSafeOutputPath`, and `resolveRealPath` to emit Prettier-formatted `dist/pgmmv-coordinates-plugin-v<version>.js` bundles while preserving `/**!` / `/*!` license banners, enforcing `fs.realpathSync` self-overwrite and `dist/` containment guards, preserving ES5.1 §7.3 `LineTerminator` boundaries, and rescanning template literal braces.
+- **Canonical release bundler (`scripts/build.mjs`, `npm run build`) (`#73`, `#76`, `#77`)**: Added `buildPlugin`, `stripComments`, `assertSafeOutputPath`, and `resolveRealPath` to emit Prettier-formatted `dist/pgmmv-coordinates-plugin-v<version>.js` bundles while preserving `/**!` / `/*!` license banners, enforcing `fs.realpathSync` self-overwrite and `dist/` containment guards, preserving ES5.1 §7.3 `LineTerminator` boundaries, and extracting comment spans via `prettier/plugins/babel` AST parsing.
 - **Automated `node:test` suite (`tests/plugin.test.mjs`, `npm test`) (`#77`)**: Added 23 tests covering `plugin.js` metadata/hooks, editor-mode guards, `window.kt.coordinates` runtime registration, both Action Commands (`Camera to World`, `World to Camera`), all 5 Link Conditions (`In Rectangle`, `On Tile Edge`, `In Tile`, `In Tile (Horizontal)`, `In Tile (Vertical)`), `scripts/build.mjs` symlink/containment/scanner edge cases, ESLint ES5 enforcement, and `tsc --noEmit` negative type checks.
 - **Self-contained documentation (`README.md`, `CHANGELOG.md`) (`#77`)**: Removed the nonexistent `kidthales.com/pgmmv/coordinates-plugin/` link and documented standardized badges, GitHub Releases `.js` installation, both Action Commands, all 5 Link Conditions, the `'In Tile'` comparison matrix, the `window.kt.coordinates` script API, npm scripts, and this Keep-a-Changelog history.
 
